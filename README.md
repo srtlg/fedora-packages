@@ -98,6 +98,14 @@ config_opts['macros']['_lto_cflags'] = '%{nil}'
 rpm --eval "$( cat SPEC/solvespace.spec )"
 ```
 
+## Debugging forgmeta
+
+These will print some variable definitions
+
+```
+%forgemeta -i
+%gometa -i
+```
 
 ## Chaining mock packages
 
