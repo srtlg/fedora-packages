@@ -1,0 +1,24 @@
+[Unit]
+Description=Liseur Sync Web Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=liseur-sync
+Group=liseur-sync
+ExecStart=/usr/bin/liseur-sync serve -config /etc/liseur-sync/config.toml
+WorkingDirectory=/srv/liseur-sync
+Restart=on-failure
+RestartSec=5s
+
+# Hardening & filesystem isolation
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/etc/liseur-sync
+ReadWritePaths=/srv/liseur-sync
+
+[Install]
+WantedBy=multi-user.target

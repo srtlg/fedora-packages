@@ -1,0 +1,204 @@
+# liseur-sync configuration. All values shown are defaults.
+# Env overrides: LISEUR_LISTEN_ADDR, LISEUR_DATABASE_DRIVER,
+# LISEUR_DATABASE_URL, LISEUR_CACHE_DIR, LISEUR_FOLDER_ROOTS,
+# LISEUR_INSECURE_HTTP,
+# LISEUR_CORS_ORIGINS, LISEUR_TRUSTED_PROXIES,
+# LISEUR_READER_ORIGIN.
+
+# Top-level settings must stay above the first [table] header. TOML binds
+# a bare key to the table above it, so moving any of these below one
+# silently turns it into a key of that table and leaves the real setting
+# at its default. The server refuses to start on an unknown key, so a
+# misplaced setting is reported rather than ignored.
+
+listen_addr = "0.0.0.0:8585"
+
+# Allow credential traffic over plain HTTP (LAN-only setups). The
+# server refuses login/tokens/adapter credentials over HTTP otherwise.
+insecure_http = true
+
+# CIDRs whose X-Forwarded-Proto is trusted (your reverse proxy).
+# trusted_proxies = ["10.0.0.0/8", "192.168.0.0/16"]
+
+# Browser origins allowed to call the API from another hostname.
+# cors_allowed_origins = ["https://app.example.com"]
+
+# Serve the browser reader from a second hostname, so that publication
+# content is laid out on an origin that holds no session cookie and
+# answers no authenticated route. Point this hostname at the same
+# server; it serves the reader page and the static assets and nothing
+# else. Empty (the default) reads books on the main origin.
+# reader_origin = "https://read.example.com"
+
+pairing_code_ttl_min = 15
+
+# How long a signed-in browser stays signed in without being used. The
+# window slides: every page view pushes it back, so a browser in regular
+# use is never signed out, and one left alone lapses after this many
+# days. Lowering it does not shorten sessions already issued.
+web_session_ttl_days = 180
+
+# More mirrors beside the single [mirror] table below (ADR-0061). Each
+# entry is a [[mirrors]] table with its own name, local account and
+# credential; see the commented example next to [mirror].
+# mirrors = []
+
+[database]
+driver = "sqlite"                  # sqlite | postgres
+url = "/srv/liseur-sync/data/liseur-sync.db"             # sqlite path, or postgres DSN
+
+[content]
+# Rendered covers, and the spool an upload is received into before it is
+# placed. Safe to delete while the server is running: the cost is a
+# re-render and any upload in flight.
+cache_dir = "/srv/liseur-sync/data/cache"
+
+# The largest publication an upload may carry. Not a quota — nothing
+# counts what a folder holds — but the size above which the server stops
+# reading a request body, so one POST cannot fill a disk. Uploads only
+# reach folders an administrator marked with
+# `liseur-sync admin folder-uploads <id> on`; every other folder is
+# read-only to this server, as it always was.
+max_upload_bytes = 209715200              # 200 MiB
+# The same bound for an .m4b audiobook uploaded onto a book in such a
+# folder. A reverse proxy in front needs a body limit at least this big.
+max_audiobook_upload_bytes = 4294967296   # 4 GiB
+
+epub_max_entries = 10000
+epub_max_directory_bytes = 67108864       # 64 MiB
+epub_max_expanded_bytes = 2147483648      # 2 GiB total
+epub_max_entry_bytes = 536870912          # 512 MiB per entry
+epub_max_compression_ratio = 1000
+epub_max_metadata_bytes = 4194304         # 4 MiB per control document
+epub_max_xml_depth = 128
+
+# How much of a folder one pass will look at. These are a guard against a
+# root that is larger or deeper than you meant to point at, not a tuning
+# knob: a pass that meets either stops early and, because it cannot claim
+# to have seen the whole tree, is not allowed to conclude that anything
+# is missing. Raise them if you legitimately have a folder this big.
+scan_max_files = 200000
+scan_max_depth = 32
+
+# Where the admin panel may point a folder.
+#
+# Adding one names a path on this machine, which is a privilege beyond
+# "can administer this application": the form is a filesystem oracle and
+# a way to make the scanner read any tree the server can. It is behind
+# the administrator's own password, rate-limited and audited, and listing
+# the trees you meant to serve here narrows it further. A root is
+# accepted when it is one of these or below one.
+#
+# Empty (the default) means anywhere the server can read, which is what
+# `liseur-sync admin add-folder` allows.
+folder_roots = ["/srv/liseur-sync/books"]
+
+[adapters]
+kosync = true
+koplugin = false   # tests fail
+
+[ops]
+max_batch = 500
+max_body_bytes = 1048576           # 1 MiB
+max_locator_bytes = 16384          # 16 KiB
+retention_days = 180
+compaction_enabled = true          # compact old ops to daily snapshots
+inference_gap_min = 15
+inference_late_hours = 24             # must be at least the gap, rounded up to hours
+translation_max_value_bytes = 8192  # one cached sentence translation
+translation_max_pull = 500           # one pull page
+translation_budget_bytes = 33554432  # 32 MiB per user, oldest rows evicted first
+vocabulary_max_words = 50000       # live words per account
+vocabulary_max_batch = 100         # items in one word push
+vocabulary_review_max_batch = 500  # items in one review push
+
+# Mirroring reading to a peer that speaks KOReader (ADR-0047).
+#
+# Off by default, and the only part of this server that dials out. It
+# exists for the case where the same library is served by a second
+# application that reads the same disk: a book read there comes back
+# here, and one read here goes there, joined on the KOReader document
+# fingerprint both sides compute from the same bytes. Positions cross at
+# percentage fidelity, because that is all the KOReader protocol carries.
+#
+# remote_key is a secret this server presents rather than one it
+# verifies, so it cannot be hashed. Keep it in the deployment's
+# environment as LISEUR_MIRROR_REMOTE_KEY rather than in this file.
+[mirror]
+enabled = false
+# name labels the peer. It keys the mirror's bookkeeping and prefixes
+# the device a position taken from the peer is filed under, so pick it
+# once and leave it alone.
+name = "peer"
+# base_url = "https://books.example.com/api/v1/koreader"
+# account = "you"           # the local account whose reading is mirrored
+# remote_user = "you"       # the peer's KOReader sync username
+# remote_key = ""           # prefer LISEUR_MIRROR_REMOTE_KEY
+device_id = "liseur-sync"   # how this server names itself on the peer
+poll_interval = "5m"        # the peer has no push, so it is asked
+resolve_retry_interval = "24h" # how often BookOrbit misses are retried
+active_days = 30            # only recently read books are asked about
+timeout = "20s"
+
+# More mirrors, beside the one above (ADR-0061). Each entry is a peer of
+# its own, with its own name, local account and credential; the single
+# [mirror] table keeps working exactly as it did. A field left out takes
+# the same default the table above documents.
+#
+# A list entry's credential comes from the environment:
+# LISEUR_MIRRORS_<NAME>_REMOTE_KEY for KOReader sync, or
+# LISEUR_MIRRORS_<NAME>_REMOTE_PASSWORD for BookOrbit's API, with the
+# name upper-cased and its dashes turned into underscores.
+#
+# [[mirrors]]
+# enabled = true
+# name = "kobo"             # lower-case, digits and dashes; never changes
+# protocol = "kosync"       # or "bookorbit"
+# base_url = "https://kobo.example.com/sync"
+# account = "you"           # the local account whose reading is mirrored
+# remote_user = "you"       # the peer's account name
+# remote_key = ""           # prefer LISEUR_MIRRORS_KOBO_REMOTE_KEY
+# device_id = "liseur-sync"
+# poll_interval = "5m"
+# resolve_retry_interval = "24h"
+# active_days = 30
+# timeout = "20s"
+
+# Follow audiobooks on an Audiobookshelf server (ADR-0055): listening
+# and reading positions cross through matching chapters, and listening
+# time counts in statistics. Off by default. The enabled flag, server
+# URL, local account and API key can also be set from the administration
+# page (ADR-0062), which preserves the operational settings below.
+[audiobookshelf]
+enabled = false
+# base_url = "https://audiobooks.example.com"
+# account = "you"           # the local account whose reading is followed
+# api_key = ""              # prefer LISEUR_ABS_API_KEY
+poll_interval = "30s"
+timeout = "20s"
+session_overlap = "10m"
+active_days = 30
+
+# Speech-to-text pins a listening position to the sentence being read,
+# for native folder audiobooks and Audiobookshelf alike. Any
+# OpenAI-compatible transcription API works; a configured one receives
+# short slices of the audio. The Groq default stays off until it has a
+# key. Also editable from the administration page (ADR-0063).
+[speech_to_text]
+enabled = false
+url = "https://api.groq.com/openai/v1"
+model = "whisper-large-v3-turbo"
+# api_key = ""              # prefer LISEUR_STT_API_KEY
+
+# A read-only MCP endpoint at /mcp for ChatGPT and other assistants,
+# behind a built-in OAuth server (ADR-0069). Off by default. public_url
+# is the https origin assistants reach this server at; tokens are bound
+# to it. Allow ChatGPT or register other clients from Settings ->
+# Administration -> AI assistants.
+[mcp]
+enabled = false
+# public_url = "https://books.example.com"
+# access_token_ttl = "1h"
+# refresh_token_ttl = "720h"
+# text_bytes_per_call = 16384     # book text one tool call returns
+# text_bytes_per_hour = 1048576   # book text one connected app reads an hour
